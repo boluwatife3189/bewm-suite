@@ -12,7 +12,7 @@ import { z } from "zod";
 const emailSchema = z.string().trim().toLowerCase().email();
 
 export const getSubmission = createServerFn({ method: "GET" })
-  .inputValidator((input: { email: string }) =>
+  .validator((input: { email: string }) =>
     z.object({ email: emailSchema }).parse(input),
   )
   .handler(async ({ data }) => {
@@ -21,7 +21,7 @@ export const getSubmission = createServerFn({ method: "GET" })
   });
 
 export const saveEntry = createServerFn({ method: "POST" })
-  .inputValidator((input: { email: string; value: string }) =>
+  .validator((input: { email: string; value: string }) =>
     z.object({ email: emailSchema, value: z.string().min(1).max(4096) }).parse(input),
   )
   .handler(async ({ data }) => {

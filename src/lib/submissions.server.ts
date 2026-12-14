@@ -7,6 +7,9 @@
 // Table: public.submissions (keyed by email). RLS is enabled with NO
 // policies, so only server-side admin code (this file) can read/write it.
 //
+// Extra attempts (3rd+) are logged to public.submission_extra_attempts
+// rather than discarded, while the client still sees "max_reached".
+//
 // Records are keyed by userId (the submitter's email).
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -50,6 +53,19 @@ export async function getRecord(userId: string): Promise<SubmissionRecord | null
   return data ? toRecord(data as Row) : null;
 }
 
+// Logs a 3rd+ attempt without affecting the max_reached response the
+// client receives. Failures here are logged but never thrown, so a
+// logging hiccup can't block the user-facing cap message.
+async function logExtraAttempt(userId: string, value: string, now: string): Promise<void> {
+  const { error } = await supabaseAdmin
+    .from("submission_extra_attempts")
+    .insert({ email: userId, value, attempted_at: now });
+
+  if (error) {
+    console.error("Failed to log extra attempt for", userId, error);
+  }
+}
+
 export type SaveEntryResult =
   | { status: "saved"; slot: "A" | "B"; record: SubmissionRecord }
   | { status: "max_reached"; record: SubmissionRecord };
@@ -80,13 +96,15 @@ export async function saveEntry(userId: string, value: string): Promise<SaveEntr
       .maybeSingle();
     if (error) throw error;
     if (!data) {
-      // Someone else beat us to slot B → treat as max reached
+      // Someone else beat us to slot B → log this as an extra attempt too
+      await logExtraAttempt(userId, value, now);
       const fresh = await getRecord(userId);
       return { status: "max_reached", record: fresh! };
     }
     return { status: "saved", slot: "B", record: toRecord(data as Row) };
   }
 
-  // Both slots already used
+  // Both slots already used — log the extra attempt, still report max_reached
+  await logExtraAttempt(userId, value, now);
   return { status: "max_reached", record: existing };
 }
